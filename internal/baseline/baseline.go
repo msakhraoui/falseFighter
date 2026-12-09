@@ -26,6 +26,16 @@ func (base *Baseline) Set(rec record.Record) {
 	base.Files[rec.Path] = rec
 }
 
+// Get works with baselines to pull of the single wanted record
+func (base *Baseline) Get(path string) *record.Record {
+	file, ok := base.Files[path]
+	if !ok {
+		return nil
+	}
+	return &file
+}
+
+// Save saves the metadata to the basefile ( json )
 func (base *Baseline) Save(path string) error {
 	data, err := json.MarshalIndent(base, "", " ")
 	if err != nil {
@@ -41,4 +51,18 @@ func (base *Baseline) Save(path string) error {
 		return fmt.Errorf("rename tmp file %s %w", tmp, err)
 	}
 	return nil
+}
+
+// Load the whole baseline which Get() will use it to print the wanted record
+func Load(path string) (*Baseline, error) {
+	jfile, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w ", path, err)
+	}
+	var b Baseline
+	err = json.Unmarshal(jfile, &b)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return &b, nil
 }

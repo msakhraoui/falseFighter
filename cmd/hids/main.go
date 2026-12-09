@@ -15,6 +15,8 @@ func main() {
 	switch os.Args[1] {
 	case "init":
 		err = runInit(os.Args[2:])
+	case "scan":
+		err = runScan(os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, "usage: hids <init|scan> [paths...]")
 		os.Exit(1)

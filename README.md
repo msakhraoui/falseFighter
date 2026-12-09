@@ -21,14 +21,14 @@
  
 ## What it does
  
-falseFighter takes a snapshot of important files (like `/etc/passwd` and `/etc/shadow`), then tells you when any of them is created, modified, deleted, or has its permissions changed.
+falseFighter takes a snapshot of important files (like `/etc/passwd` and `/etc/shadow`), then tells you when any of them is created, modified, or has its permissions changed.
  
 It uses only native Go for the core work: no shelling out to `sha256sum` or `find`.
  
 ## Quick start
  
 > [!NOTE]
-> `hids init` works. `scan`, `watch`, and `rebaseline` are the target for v0.1 and are not wired up yet. See [Current status](#current-status).
+> `hids init` and `hids scan` work. `watch` and `rebaseline` are the target for v0.1 and are not built yet. See [Current status](#current-status).
  
 ### Prerequisites
  
@@ -42,14 +42,32 @@ It uses only native Go for the core work: no shelling out to `sha256sum` or `fin
 git clone https://github.com/msakhraoui/falseFighter && cd falseFighter
 go build -o hids ./cmd/hids
  
-sudo ./hids init /etc/ssh /etc/hostname   # build the baseline from these paths (works today)
+sudo ./hids init /etc/ssh /etc/hostname   # build the baseline from these paths
+sudo ./hids scan /etc/ssh /etc/hostname   # compare the current state to the baseline
  
-sudo ./hids scan        # planned: full re-scan, compare to baseline
 sudo ./hids watch       # planned: monitor in real time
 sudo ./hids rebaseline  # planned: accept the current state as trusted
 ```
  
-`init` takes one or more files or directories. Directories are scanned recursively, and the result is written to `baseline.json` in the current directory.
+Both commands take one or more files or directories. Directories are scanned recursively. `init` writes `baseline.json` in the current directory, and `scan` reads it from there.
+ 
+### Example
+ 
+```bash
+mkdir /tmp/lab && echo a > /tmp/lab/a.txt && echo b > /tmp/lab/b.txt
+./hids init /tmp/lab
+ 
+echo changed >> /tmp/lab/a.txt
+echo c > /tmp/lab/c.txt
+chmod 600 /tmp/lab/b.txt
+ 
+./hids scan /tmp/lab
+# modified /tmp/lab/a.txt
+# metadata /tmp/lab/b.txt
+# created /tmp/lab/c.txt
+```
+ 
+A scan with no differences prints nothing.
  
 ## How it works
  
@@ -57,9 +75,9 @@ Three phases: **baseline, monitor, respond**.
  
 ```
  1. BASELINE            2. MONITOR                   3. RESPOND
- hids init              hids watch / hids scan       alert
+ hids init              hids scan / hids watch       alert
  ┌──────────────┐       ┌──────────────────────┐     ┌────────────────┐
- │ walk paths   │       │ fsnotify event       │     │ JSON log line  │
+ │ walk paths   │       │ walk or fsnotify     │     │ JSON log line  │
  │ hash + stat  │──────▶│  → snapshot the file │────▶│ (path, old and │
  │ save to JSON │       │  → diff vs baseline  │     │  new hash)     │
  └──────────────┘       └──────────────────────┘     └────────────────┘
@@ -69,15 +87,15 @@ Three phases: **baseline, monitor, respond**.
 ```
  
 - **Baseline:** for each file, store SHA-256, mode, uid, gid, size, mtime, inode.
-- **Monitor:** real-time events from fsnotify, plus a periodic full scan as a safety net for missed events.
-- **Respond:** every change is logged as a JSON line. The baseline is never updated automatically, only by `hids rebaseline`.
+- **Monitor:** `scan` compares on demand. `watch` (planned) will use fsnotify for real-time events, plus a periodic full scan as a safety net for missed events.
+- **Respond:** today, changes print to the terminal. A JSON alert log is planned. The baseline is never updated automatically, only by `hids rebaseline` (planned).
  
 ### What counts as a change
  
 | Before | Now | Result |
 | :--- | :--- | :--- |
 | not in baseline | exists | created |
-| in baseline | missing | deleted |
+| in baseline | missing | deleted (not reported by `scan` yet) |
 | in baseline | different hash | modified |
 | in baseline | same hash, different mode/uid/gid | metadata changed |
  
@@ -90,13 +108,11 @@ Three phases: **baseline, monitor, respond**.
 - `baseline`: `New()`, `Set()`, `Get()`, `Save()`, and `Load()` keep records in memory and read/write them as JSON, with an atomic write
 - `differ`: `Diff()` compares a baseline record with the current one (created, deleted, modified, metadata)
 - `hids init <path>...`: scans the given paths and writes `baseline.json`
- 
-### In progress
- 
-- `hids scan`: load the baseline, walk the same paths, report every difference (including deleted files)
+- `hids scan <path>...`: scans the given paths and prints every created, modified, or metadata-changed file
  
 ### Planned
  
+- Deleted-file detection in `scan` (files in the baseline that are gone from disk)
 - `hids rebaseline`
 - `watcher`: real-time monitoring with fsnotify
 - `alert`: JSON alert log
@@ -108,7 +124,7 @@ Three phases: **baseline, monitor, respond**.
  
 ```
 falseFighter/
-├── cmd/hids/          # CLI: main.go (command dispatch), init.go
+├── cmd/hids/          # CLI: main.go (command dispatch), init.go, scan.go
 ├── internal/
 │   ├── record/        # shared Record struct
 │   ├── scanner/       # Snapshot() and Walk()
@@ -127,9 +143,12 @@ falseFighter/
  
 - Linux only (uses `syscall.Stat_t` and inotify).
 - Run as root to see root-only files. As a normal user, unreadable files are skipped and logged.
+- `scan` does not report deleted files yet.
+- `scan` only checks the paths you pass it, and does not remember what `init` covered. Pass the same paths to both.
 - Symlinks, sockets, and devices are skipped. Only regular files are recorded.
 - `hids init` replaces any existing `baseline.json`. Pass every path you want tracked in one command.
-- fsnotify is not recursive, so new subdirectories need to be added at runtime.
+- Output is plain text for now.
+- fsnotify is not recursive, so new subdirectories will need to be added at runtime once `watch` exists.
 - The baseline file can be tampered with by anyone who gets root. Protecting it is on the roadmap.
  
 ## Contributing

@@ -28,7 +28,7 @@ It uses only native Go for the core work: no shelling out to `sha256sum` or `fin
 ## Quick start
  
 > [!NOTE]
-> The scanner, baseline saving, and the diff logic are built. The CLI commands below are the target for v0.1 and are not wired up yet. See [Current status](#current-status).
+> `hids init` works. `scan`, `watch`, and `rebaseline` are the target for v0.1 and are not wired up yet. See [Current status](#current-status).
  
 ### Prerequisites
  
@@ -42,11 +42,14 @@ It uses only native Go for the core work: no shelling out to `sha256sum` or `fin
 git clone https://github.com/msakhraoui/falseFighter && cd falseFighter
 go build -o hids ./cmd/hids
  
-sudo ./hids init        # build the baseline
-sudo ./hids watch       # monitor in real time
-sudo ./hids scan        # full re-scan, compare to baseline
-sudo ./hids rebaseline  # accept the current state as trusted
+sudo ./hids init /etc/ssh /etc/hostname   # build the baseline from these paths (works today)
+ 
+sudo ./hids scan        # planned: full re-scan, compare to baseline
+sudo ./hids watch       # planned: monitor in real time
+sudo ./hids rebaseline  # planned: accept the current state as trusted
 ```
+ 
+`init` takes one or more files or directories. Directories are scanned recursively, and the result is written to `baseline.json` in the current directory.
  
 ## How it works
  
@@ -84,17 +87,17 @@ Three phases: **baseline, monitor, respond**.
  
 - `record`: the per-file metadata struct
 - `scanner`: `Snapshot()` hashes and stats one file, `Walk()` scans a directory tree and skips unreadable files with a warning
-- `baseline`: `New()`, `Set()`, and `Save()` store records in memory and write them to JSON atomically
+- `baseline`: `New()`, `Set()`, `Get()`, `Save()`, and `Load()` keep records in memory and read/write them as JSON, with an atomic write
 - `differ`: `Diff()` compares a baseline record with the current one (created, deleted, modified, metadata)
+- `hids init <path>...`: scans the given paths and writes `baseline.json`
  
 ### In progress
  
-- `baseline`: `Load()` and `Get()`
-- tests for `differ`
+- `hids scan`: load the baseline, walk the same paths, report every difference (including deleted files)
  
 ### Planned
  
-- `hids init` command
+- `hids rebaseline`
 - `watcher`: real-time monitoring with fsnotify
 - `alert`: JSON alert log
 - `parser`: field-level diff for `/etc/passwd` and `/etc/shadow` (new user, UID changed to 0, shell changed)
@@ -105,7 +108,7 @@ Three phases: **baseline, monitor, respond**.
  
 ```
 falseFighter/
-├── cmd/hids/          # CLI entry point
+├── cmd/hids/          # CLI: main.go (command dispatch), init.go
 ├── internal/
 │   ├── record/        # shared Record struct
 │   ├── scanner/       # Snapshot() and Walk()
@@ -116,6 +119,7 @@ falseFighter/
 │   ├── alert/         # planned
 │   └── config/        # planned
 ├── go.mod
+├── LICENSE
 └── README.md
 ```
  
@@ -123,6 +127,8 @@ falseFighter/
  
 - Linux only (uses `syscall.Stat_t` and inotify).
 - Run as root to see root-only files. As a normal user, unreadable files are skipped and logged.
+- Symlinks, sockets, and devices are skipped. Only regular files are recorded.
+- `hids init` replaces any existing `baseline.json`. Pass every path you want tracked in one command.
 - fsnotify is not recursive, so new subdirectories need to be added at runtime.
 - The baseline file can be tampered with by anyone who gets root. Protecting it is on the roadmap.
  
